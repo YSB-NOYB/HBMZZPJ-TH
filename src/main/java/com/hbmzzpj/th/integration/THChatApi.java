@@ -45,7 +45,7 @@ public final class THChatApi {
         long now = System.currentTimeMillis();
         int n = 0;
         for (ChatMessage m : messages()) {
-            if (now - m.time < 60000L) {
+            if (now - m.timestamp < 60000L) {
                 n++;
             }
         }

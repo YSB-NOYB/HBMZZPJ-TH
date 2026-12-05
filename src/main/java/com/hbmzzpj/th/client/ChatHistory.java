@@ -61,10 +61,12 @@ public final class ChatHistory {
                         }
                         JsonObject o = e.getAsJsonObject();
                         ChatMessage m = new ChatMessage();
-                        m.id = o.has("id") ? o.get("id").getAsLong() : 0L;
-                        m.sender = o.has("sender") ? o.get("sender").getAsString() : "";
+                        m.user = o.has("user") ? o.get("user").getAsString() : "";
+                        m.displayName = o.has("displayName") ? o.get("displayName").getAsString() : m.user;
                         m.text = o.has("text") ? o.get("text").getAsString() : "";
-                        m.time = o.has("time") ? o.get("time").getAsLong() : 0L;
+                        m.timestamp = o.has("timestamp") ? o.get("timestamp").getAsLong() : 0L;
+                        m.type = o.has("type") ? o.get("type").getAsString() : "";
+                        m.ai = o.has("ai") && o.get("ai").getAsBoolean();
                         out.add(m);
                     }
                 }
@@ -83,10 +85,12 @@ public final class ChatHistory {
             for (int i = from; i < messages.size(); i++) {
                 ChatMessage m = messages.get(i);
                 JsonObject o = new JsonObject();
-                o.addProperty("id", m.id);
-                o.addProperty("sender", m.sender);
+                o.addProperty("user", m.user);
+                o.addProperty("displayName", m.displayName);
                 o.addProperty("text", m.text);
-                o.addProperty("time", m.time);
+                o.addProperty("timestamp", m.timestamp);
+                o.addProperty("type", m.type);
+                o.addProperty("ai", m.ai);
                 arr.add(o);
             }
             JsonObject root = new JsonObject();

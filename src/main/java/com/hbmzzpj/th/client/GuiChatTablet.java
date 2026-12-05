@@ -66,13 +66,8 @@ public class GuiChatTablet extends GuiScreen {
         input = new GuiTextField(0, this.fontRenderer, left + 8, top + H - 26, W - 76, 18);
         input.setMaxStringLength(256);
         input.setFocused(true);
-        // 名字：玩家名（可选后缀服务器目录，避免不同服务器同名玩家混在一起）
-        String me = mc.player == null ? "?" : mc.player.getName();
-        if (THConfig.suffixWithWorld && mc.getIntegratedServer() == null) {
-            me = me + "@" + mc.getCurrentServerData().serverIP;
-        }
-        ChatClient.get().me = me;
-        if (THConfig.autoConnect) {
+        // 账号来自配置（云聊账号），不是 Minecraft 玩家名
+        if (THConfig.autoConnect && THConfig.hasCredentials()) {
             ChatClient.get().start();
         }
     }
@@ -99,7 +94,8 @@ public class GuiChatTablet extends GuiScreen {
         Gui.drawRect(left + 8, top + 7, left + 14, top + 13, led);
 
         this.fontRenderer.drawString("聊天平板", left + 20, top + 6, 0xFFEDE6D6);
-        this.fontRenderer.drawString("· " + THConfig.channel, left + 76, top + 6, 0xFF9A9186);
+        String roomLabel = "· " + (chat.room == null || chat.room.isEmpty() ? THConfig.room : chat.room);
+        this.fontRenderer.drawString(roomLabel, left + 76, top + 6, 0xFF9A9186);
         String status = chat.statusText;
         this.fontRenderer.drawString(status,
                 left + W - 12 - this.fontRenderer.getStringWidth(status), top + 6,
@@ -137,7 +133,7 @@ public class GuiChatTablet extends GuiScreen {
         List<Integer> colors = new ArrayList<Integer>();
         String me = chat.me;
         for (ChatMessage m : chat.messages) {
-            String head = "[" + m.clock() + "] " + (m.sender == null ? "?" : m.sender) + "：";
+            String head = "[" + m.clock() + "] " + m.shownName() + "：";
             boolean mine = m.isMine(me);
             int color = mine ? 0xFFB8D8FF : 0xFFEDE6D6;
             int headColor = mine ? 0xFF7FA8D8 : 0xFFE0A32E;
@@ -169,7 +165,10 @@ public class GuiChatTablet extends GuiScreen {
             y -= 10;
         }
         if (lines.isEmpty()) {
-            this.fontRenderer.drawString("还没有消息。说点什么？", left + 8, listTop + 4, 0xFF6E6E6E);
+            String hint = THConfig.hasCredentials()
+                    ? "还没有消息。说点什么？"
+                    : "没配账号：config/hbmzzpj_th.cfg 里填 username / password";
+            this.fontRenderer.drawString(hint, left + 8, listTop + 4, 0xFF6E6E6E);
         }
     }
 

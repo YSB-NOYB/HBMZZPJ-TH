@@ -34,86 +34,89 @@ HBMZZ 的附属模组：一块**内置聊天平板**。右键打开聊天窗口�
   - 绿 = 在线
   - 黄 = 正在连接
   - 红 = 离线（状态栏会写原因，比如超时、DNS、HTTP 500，并在后台自动重连）
-- 关闭窗口会断开连接；下次打开重新连。**聊天记录**存在
-  `config/hbmzzpj_th/history-<频道>.json`，跟着人走，换存档不丢。
+- 关闭窗口会断开连接；下次打开重新登录。**聊天记录**存在
+  `config/hbmzzpj_th/history-<房间>.json`，跟着人走，换存档不丢。
 
 ---
 
 ## 配置（`config/hbmzzpj_th.cfg`）
 
+**先注册一个「云聊」账号**（web 端 / 桌面客户端 / 手机客户端都行），再填进配置：
+
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `chat.endpoint` | `https://liaotian.ysbdwz.dpdns.org` | 聊天服务器地址，不带结尾斜杠 |
-| `chat.channel` | `global` | 频道名，同频道的人互相可见 |
-| `chat.pollMillis` | `1500` | 轮询间隔（毫秒），300–60000 |
-| `chat.timeoutMillis` | `8000` | 单次请求超时（毫秒） |
-| `chat.token` | 空 | 可选的访问令牌，作为 `X-TH-Token` 头发送 |
-| `chat.suffixWithWorld` | `false` | 名字后面缀服务器地址，避免不同服务器同名玩家撞名 |
-| `chat.historyLimit` | `400` | 本地保留多少条 |
-| `chat.autoConnect` | `true` | 打开界面自动连接 |
+| `chat.endpoint` | `https://liaotian.ysbdwz.dpdns.org` | 云聊服务器地址，不带结尾斜杠 |
+| `chat.username` | 空 | 云聊账号用户名 |
+| `chat.password` | 空 | 云聊账号密码 |
+| `chat.room` | `HBM交流` | 房间名；服务器上现成的还有「大厅~ 都来看看吧(●'◡'●)」 |
+| `chat.pollMillis` | `2000` | 拉消息间隔（毫秒） |
+| `chat.timeoutMillis` | `10000` | 单次请求超时（毫秒） |
+| `chat.historyLimit` | `300` | 本地保留多少条 |
+| `chat.autoConnect` | `true` | 打开界面自动登录 |
+| `chat.useDisplayName` | `true` | 用云端昵称显示（关掉用登录名） |
 
----
+没填账号时界面照常打开，只是提示「没配账号」，不会报错也不会崩。
 
-## 通信协议
+## 通信协议（照真实服务端，已实测）
 
-端点：`{endpoint}`，默认 `https://liaotian.ysbdwz.dpdns.org`。
-所有请求/响应都是 `application/json; charset=utf-8`；可选头 `X-TH-Token: <token>`。
+端点：`https://liaotian.ysbdwz.dpdns.org`（用户自己的「云聊」服务）。
+所有请求 `/json`，登录之后每个请求都带 `X-Auth: {"username":"<登录名>"}`。
 
-### 拉取新消息
+### 1. 登录
 
 ```
-GET {endpoint}/api/messages?channel=<频道>&since=<已知最大消息号>&limit=<n>
+POST /api/login
+{ "username": "ysb", "password": "***" }
 ```
 
 ```json
-{
-  "messages": [
-    { "id": 12, "sender": "斯博", "text": "反应堆稳住了吗", "time": 1700000000000 }
-  ]
-}
+{ "username": "ysb", "displayName": "斯博", "avatar": "A2" }
 ```
 
-- `since` = 客户端已知的最大 `id`；传 `0` 表示"给我最新的 limit 条"。
-- `time` 是毫秒时间戳；缺省时客户端用本地时间。
-- 其它字段忽略，服务端加字段不会让老客户端出错。
+失败时返回 401 + `{"error":"用户不存在，请先注册"}`（客户端把 `error` 原文显示出来）。
 
-### 发送
+### 2. 拉消息（**整个房间的历史，服务端没有 since / 没有消息 id**）
 
 ```
-POST {endpoint}/api/send
-Content-Type: application/json
-
-{ "channel": "global", "sender": "斯博", "text": "稳，温度 1200" }
+GET /api/messages/<URL 编码的房间名>
+X-Auth: {"username":"ysb"}
 ```
-
-回执可以是下面两种，客户端都认：
 
 ```json
-{ "ok": true, "id": 13 }
+{"messages":[
+  {"user":"ysb","avatar":"A2","text":"hello","timestamp":1788882677711},
+  {"user":"gay","avatar":"A1","text":"hello","timestamp":1788882720068}
+]}
 ```
+
+字段：`user`（登录名）、`displayName`（可选）、`avatar`、`text`、`timestamp`（毫秒）、
+`type`（`"file"` = 文件消息）、`ai`（AI 回复）。
+
+### 3. 发消息
+
+```
+POST /api/messages/<URL 编码的房间名>
+X-Auth: {"username":"ysb"}
+
+{ "text": "稳，温度 1200" }
+```
+
 ```json
-{ "message": { "id": 13, "sender": "斯博", "text": "稳，温度 1200", "time": 1700000001000 } }
+{ "message": { "user":"ysb", "text":"稳，温度 1200", "timestamp":1788883671310 } }
 ```
 
-非 2xx 一律按失败处理，界面上会显示"发送失败：…"。
+### 4. 房间列表（连接时取一次，用来确认房间名拼对）
 
-### 服务端最小实现（伪代码）
-
-```python
-@app.get("/api/messages")
-def messages(channel: str, since: int = 0, limit: int = 100):
-    rows = db.query("SELECT id,sender,text,time FROM msg WHERE channel=? AND id>? "
-                    "ORDER BY id LIMIT ?", channel, since, limit)
-    return {"messages": [dict(r) for r in rows]}
-
-@app.post("/api/send")
-def send(body: dict):
-    mid = db.insert("INSERT INTO msg(channel,sender,text,time) VALUES(?,?,?,?)",
-                    body["channel"], body["sender"], body["text"], now_ms())
-    return {"ok": True, "id": mid}
+```
+GET /api/rooms
+→ {"rooms":[{"name":"HBM交流","password":false}, ...]}
 ```
 
----
+### 客户端为什么每次整份替换
+
+服务端只给"整个房间的历史"，没有增量接口。所以客户端每轮把列表**整份替换**，
+本地回显的那条在下一轮被服务端版本覆盖（去重靠 `user + timestamp + text`）。
+这不是偷懒：有增量接口时再改 `ChatTransport` 的实现就行，`ChatClient` 不用动。
 
 ## HBMZZ 联动
 

@@ -1,44 +1,30 @@
 package com.hbmzzpj.th.client;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 import com.hbmzzpj.th.THConfig;
 import com.hbmzzpj.th.THMod;
 import com.hbmzzpj.th.transport.ChatTransport;
-import com.hbmzzpj.th.transport.HttpChatTransport;
+import com.hbmzzpj.th.transport.YunLiaoTransport;
 
 /**
  * 聊天客户端：<b>一个后台线程 + 两条队列</b>，界面永远不等网络。
  *
- * <h3>线程模型</h3>
- * <ul>
- *   <li><b>后台线程</b>：连接、轮询、发送。只碰 {@link ChatTransport} 和两条队列，
- *       <b>不碰</b> Minecraft 的任何东西。</li>
- *   <li><b>客户端线程</b>：{@link #pump()} 每 tick 把队列搬进 {@link #messages}，
- *       界面直接读 {@code messages}。</li>
- * </ul>
- * 这样界面每帧都是"读内存"，网络卡住最多显示"离线"，不会卡画面。
+ * <h3>★ 和云聊接口对齐的一点：服务端给的是"整个房间的历史"</h3>
+ * 云聊没有 {@code since} 也没有消息 id，{@code GET /api/messages/<房间>}
+ * 每次返回全部。所以这里的做法是：每轮拉到的最新列表<b>整份替换</b>内存表
+ * （服务端是唯一真相），本地刚发的先回显一条，等下一轮被服务端版本覆盖。
  *
- * <h3>★ 为什么自己管重连</h3>
- * 这个端点是公网上的一个独立服务，可能重启、可能网络抖动、玩家也可能开着界面
- * 掉进传送门。重连用<b>退避</b>（1s、2s、4s…最多 15s），成功一次就清零，
- * 免得服务器一抖就每 1.5 秒砸一次请求。
+ * <h3>线程模型</h3>
+ * 后台线程只碰传输层与队列；界面只读 {@link #messages}；
+ * {@link #pump()} 在客户端 tick 里把队列搬进表。
  */
 public final class ChatClient {
 
-    /** 状态 */
     public enum State {
-        /** 还没连 */
-        IDLE,
-        /** 正在连 */
-        CONNECTING,
-        /** 通了 */
-        ONLINE,
-        /** 断了，正在重试 */
-        OFFLINE
+        IDLE, CONNECTING, ONLINE, OFFLINE
     }
 
     private static final ChatClient INSTANCE = new ChatClient();
@@ -49,21 +35,24 @@ public final class ChatClient {
 
     /** 界面读的消息表（客户端线程独占） */
     public final List<ChatMessage> messages = new ArrayList<ChatMessage>();
-    /** 当前状态 */
     public volatile State state = State.IDLE;
-    /** 状态说明（给界面看） */
     public volatile String statusText = "未连接";
-    /** 我的显示名 */
+    /** 我的登录名（判定"我发的"用这个） */
     public volatile String me = "";
+    /** 我的显示名（标题栏用） */
+    public volatile String myDisplay = "";
+    /** 房间名 */
+    public volatile String room = "";
 
-    private final ConcurrentLinkedQueue<ChatMessage> incoming = new ConcurrentLinkedQueue<ChatMessage>();
+    private final ConcurrentLinkedQueue<List<ChatMessage>> snapshots =
+            new ConcurrentLinkedQueue<List<ChatMessage>>();
+    private final ConcurrentLinkedQueue<ChatMessage> echoes = new ConcurrentLinkedQueue<ChatMessage>();
     private final ConcurrentLinkedQueue<String> outbox = new ConcurrentLinkedQueue<String>();
     private final ConcurrentLinkedQueue<String> notices = new ConcurrentLinkedQueue<String>();
 
     private ChatTransport transport;
     private Thread worker;
     private volatile boolean running;
-    private volatile long lastId;
     private volatile boolean historyLoaded;
     private volatile boolean dirty;
 
@@ -72,22 +61,27 @@ public final class ChatClient {
 
     // ---------------------------------------------------------------- 生命周期
 
-    /** 开始连接（界面打开时调） */
     public synchronized void start() {
         if (running) {
             return;
         }
+        if (!THConfig.hasCredentials()) {
+            state = State.IDLE;
+            statusText = "未配置账号：config/hbmzzpj_th.cfg 里填 username / password";
+            return;
+        }
+        me = THConfig.username;
+        myDisplay = THConfig.username;
+        room = THConfig.room;
         if (!historyLoaded) {
             messages.clear();
-            messages.addAll(ChatHistory.load(THConfig.channel));
-            Collections.sort(messages);
-            lastId = messages.isEmpty() ? 0L : messages.get(messages.size() - 1).id;
+            messages.addAll(ChatHistory.load(THConfig.room));
             historyLoaded = true;
         }
-        transport = new HttpChatTransport(THConfig.baseUrl(), THConfig.channel);
+        transport = new YunLiaoTransport(THConfig.baseUrl(), THConfig.room);
         running = true;
         state = State.CONNECTING;
-        statusText = "正在连接…";
+        statusText = "正在登录云聊…";
         worker = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -98,7 +92,6 @@ public final class ChatClient {
         worker.start();
     }
 
-    /** 断开（界面关掉时调；下次打开会重新连） */
     public synchronized void stop() {
         running = false;
         if (transport != null) {
@@ -117,7 +110,7 @@ public final class ChatClient {
         return running;
     }
 
-    /** 发一条（界面调；立刻回显为"发送中"，服务端回执再补 id） */
+    /** 发一条（界面调） */
     public void send(String text) {
         String t = text == null ? "" : text.trim();
         if (t.isEmpty() || t.length() > 256) {
@@ -130,45 +123,48 @@ public final class ChatClient {
         outbox.add(t);
     }
 
-    /** 客户端 tick：把队列搬进内存表 */
     public static void pump() {
         INSTANCE.pumpInternal();
     }
 
     private void pumpInternal() {
-        boolean changed = false;
         for (String n = notices.poll(); n != null; n = notices.poll()) {
             statusText = n;
         }
-        ChatMessage m;
-        while ((m = incoming.poll()) != null) {
-            // 去重：同一个 id 只留一条
+        // 服务端整份替换
+        List<ChatMessage> snap;
+        while ((snap = snapshots.poll()) != null) {
+            messages.clear();
+            messages.addAll(snap);
+            java.util.Collections.sort(messages);
+            dirty = true;
+        }
+        ChatMessage echo;
+        while ((echo = echoes.poll()) != null) {
             boolean dup = false;
-            for (ChatMessage e : messages) {
-                if (m.id > 0 && e.id == m.id) {
+            for (ChatMessage m : messages) {
+                if (m.key().equals(echo.key())) {
                     dup = true;
                     break;
                 }
             }
             if (!dup) {
-                messages.add(m);
-                if (m.id > lastId) {
-                    lastId = m.id;
-                }
-                changed = true;
+                messages.add(echo);
+                java.util.Collections.sort(messages);
+                dirty = true;
             }
         }
         String out;
         while ((out = outbox.poll()) != null) {
-            // 先本地回显，服务端回执到了再补 id（不重复显示）
-            ChatMessage local = new ChatMessage(0L, me, out, System.currentTimeMillis());
+            // 本地回显（服务端下一轮会把它带回来，去重靠 key）
+            ChatMessage local = new ChatMessage();
+            local.user = me;
+            local.displayName = myDisplay;
+            local.text = out;
+            local.timestamp = System.currentTimeMillis();
             messages.add(local);
-            changed = true;
-            post(out);
-        }
-        if (changed) {
-            Collections.sort(messages);
             dirty = true;
+            post(out);
         }
         if (dirty) {
             dirty = false;
@@ -180,7 +176,7 @@ public final class ChatClient {
         if (!historyLoaded) {
             return;
         }
-        ChatHistory.save(THConfig.channel, messages);
+        ChatHistory.save(THConfig.room, messages);
     }
 
     // ---------------------------------------------------------------- 后台线程
@@ -191,22 +187,24 @@ public final class ChatClient {
             try {
                 if (state != State.ONLINE) {
                     transport.connect();
+                    if (transport instanceof YunLiaoTransport) {
+                        YunLiaoTransport t = (YunLiaoTransport) transport;
+                        if (t.displayName != null && !t.displayName.isEmpty()) {
+                            myDisplay = t.displayName;
+                        }
+                    }
                     state = State.ONLINE;
-                    statusText = "在线 · " + THConfig.channel;
+                    statusText = "在线 · " + THConfig.room + "（" + myDisplay + "）";
                     backoff = 1000;
                 }
-                // 拉新消息
-                List<ChatMessage> got = transport.fetch(lastId, 100);
-                for (ChatMessage m : got) {
-                    incoming.add(m);
-                }
+                snapshots.add(transport.fetch(0L, 0));
                 sleep(THConfig.pollMillis);
             } catch (Throwable t) {
                 state = State.OFFLINE;
-                statusText = "离线：" + shortReason(t) + "，重试中…";
-                THMod.log.debug("聊天连接失败: {}", t.toString());
+                statusText = "离线：" + reason(t) + "（自动重试）";
+                THMod.log.debug("云聊连接失败: {}", t.toString());
                 sleep(backoff);
-                backoff = Math.min(backoff * 2, 15000);
+                backoff = Math.min(backoff * 2, 20000);
             }
         }
     }
@@ -214,28 +212,20 @@ public final class ChatClient {
     private void post(String text) {
         try {
             ChatMessage back = transport.send(me, text);
-            if (back != null && back.id > 0) {
-                // 把本地回显那条补上 id，免得下次轮询又拉一遍
-                for (ChatMessage e : messages) {
-                    if (e.id == 0L && me.equals(e.sender) && e.text.equals(text)) {
-                        e.id = back.id;
-                        if (back.id > lastId) {
-                            lastId = back.id;
-                        }
-                        break;
-                    }
-                }
+            if (back != null) {
+                // 服务端回执里的那条（带服务器时间），替换本地回显
+                echoes.add(back);
             }
         } catch (Throwable t) {
-            notices.add("发送失败：" + shortReason(t));
+            notices.add("发送失败：" + reason(t));
             state = State.OFFLINE;
         }
     }
 
-    private static String shortReason(Throwable t) {
-        String s = t.getClass().getSimpleName();
+    private static String reason(Throwable t) {
         String m = t.getMessage();
-        return m == null ? s : s + "(" + (m.length() > 40 ? m.substring(0, 40) : m) + ")";
+        String s = t.getClass().getSimpleName();
+        return m == null ? s : (m.length() > 60 ? m.substring(0, 60) : m);
     }
 
     private void sleep(long ms) {

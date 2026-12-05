@@ -68,7 +68,9 @@ public class ItemChatTablet extends Item {
                                net.minecraft.client.util.ITooltipFlag flag) {
         super.addInformation(stack, world, tooltip, flag);
         tooltip.add(TextFormatting.GRAY + "右键打开聊天");
-        tooltip.add(TextFormatting.DARK_GRAY + "端点：" + com.hbmzzpj.th.THConfig.baseUrl());
+        tooltip.add(TextFormatting.DARK_GRAY + "云聊：" + com.hbmzzpj.th.THConfig.baseUrl());
+        tooltip.add(TextFormatting.DARK_GRAY + "房间：" + com.hbmzzpj.th.THConfig.room
+                + (com.hbmzzpj.th.THConfig.hasCredentials() ? "" : "（还没配账号）"));
         if (net.minecraftforge.fml.common.Loader.isModLoaded("hbmzz")) {
             tooltip.add(TextFormatting.DARK_AQUA + "已检测到 HBMZZ");
         }
