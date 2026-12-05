@@ -66,8 +66,11 @@ public class GuiChatTablet extends GuiScreen {
         input = new GuiTextField(0, this.fontRenderer, left + 8, top + H - 26, W - 76, 18);
         input.setMaxStringLength(256);
         input.setFocused(true);
-        // 账号来自配置（云聊账号），不是 Minecraft 玩家名
-        if (THConfig.autoConnect && THConfig.hasCredentials()) {
+        // ★ 默认用玩家 UUID 派生云聊账号；玩家自己填了账号就用他自己的
+        if (mc.player != null) {
+            ChatClient.get().player(mc.player.getUniqueID().toString(), mc.player.getName());
+        }
+        if (THConfig.autoConnect && THConfig.canLogin()) {
             ChatClient.get().start();
         }
     }
@@ -165,9 +168,9 @@ public class GuiChatTablet extends GuiScreen {
             y -= 10;
         }
         if (lines.isEmpty()) {
-            String hint = THConfig.hasCredentials()
+            String hint = THConfig.canLogin()
                     ? "还没有消息。说点什么？"
-                    : "没配账号：config/hbmzzpj_th.cfg 里填 username / password";
+                    : "没有可用账号：配置里填 username/password，或打开 autoAccount";
             this.fontRenderer.drawString(hint, left + 8, listTop + 4, 0xFF6E6E6E);
         }
     }

@@ -51,6 +51,10 @@ public final class ChatClient {
     private final ConcurrentLinkedQueue<String> notices = new ConcurrentLinkedQueue<String>();
 
     private ChatTransport transport;
+    /** 玩家的 UUID（UUID 自动账号用） */
+    private String playerUuid = "";
+    /** 玩家的名字（UUID 账号的昵称） */
+    private String playerName = "";
     private Thread worker;
     private volatile boolean running;
     private volatile boolean historyLoaded;
@@ -61,24 +65,45 @@ public final class ChatClient {
 
     // ---------------------------------------------------------------- 生命周期
 
+    /** 界面打开时把玩家身份交给客户端（UUID 自动账号要用） */
+    public void player(String uuid, String name) {
+        this.playerUuid = uuid == null ? "" : uuid;
+        this.playerName = name == null ? "" : name;
+    }
+
     public synchronized void start() {
         if (running) {
             return;
         }
-        if (!THConfig.hasCredentials()) {
+        String user;
+        String pass;
+        boolean auto;
+        if (THConfig.hasCredentials()) {
+            // ① 玩家自己填了云聊账号 → 用他的
+            user = THConfig.username.trim();
+            pass = THConfig.password;
+            auto = false;
+        } else if (THConfig.autoAccount && !playerUuid.isEmpty()) {
+            // ② 默认：用玩家 UUID 派生一个云聊账号（每个玩家一个，互不干扰）
+            String u = playerUuid.replace("-", "");
+            user = "mc" + u;
+            pass = "th" + u;
+            auto = true;
+        } else {
             state = State.IDLE;
-            statusText = "未配置账号：config/hbmzzpj_th.cfg 里填 username / password";
+            statusText = "没有可用账号：配置里填 username/password，或打开 autoAccount";
             return;
         }
-        me = THConfig.username;
-        myDisplay = THConfig.username;
+        me = user;
+        myDisplay = auto && !playerName.isEmpty() ? playerName : user;
         room = THConfig.room;
         if (!historyLoaded) {
             messages.clear();
             messages.addAll(ChatHistory.load(THConfig.room));
             historyLoaded = true;
         }
-        transport = new YunLiaoTransport(THConfig.baseUrl(), THConfig.room);
+        transport = new YunLiaoTransport(THConfig.baseUrl(), THConfig.room,
+                user, pass, auto, playerName);
         running = true;
         state = State.CONNECTING;
         statusText = "正在登录云聊…";

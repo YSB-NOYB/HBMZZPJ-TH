@@ -14,9 +14,14 @@ public final class THConfig {
 
     /** 聊天服务器端点 */
     public static String endpoint = "https://liaotian.ysbdwz.dpdns.org";
-    /** 云聊账号（用户名） */
+    /**
+     * 默认账号模式：用<b>玩家的 UUID</b> 自动注册/登录一个云聊账号。
+     * 填了 username 之后这个就不起作用（手动账号优先）。
+     */
+    public static boolean autoAccount = true;
+    /** 手动账号：云聊用户名（留空 = 用 UUID 自动账号） */
     public static String username = "";
-    /** 云聊账号（密码） */
+    /** 手动账号：云聊密码 */
     public static String password = "";
     /** 房间名（默认「HBM交流」，是服务器上现成的公开房间） */
     public static String room = "HBM交流";
@@ -40,10 +45,12 @@ public final class THConfig {
             cfg.load();
             endpoint = cfg.getString("endpoint", "chat", "https://liaotian.ysbdwz.dpdns.org",
                     "云聊服务器地址（不带结尾斜杠）");
+            autoAccount = cfg.getBoolean("autoAccount", "chat", true,
+                    "默认用玩家 UUID 自动注册/登录一个云聊账号（每个玩家一个，互不干扰）");
             username = cfg.getString("username", "chat", "",
-                    "云聊账号的用户名（先在 web/桌面/手机客户端注册）");
+                    "可选：已有云聊账号的用户名。填了就用它，不再用 UUID 自动账号");
             password = cfg.getString("password", "chat", "",
-                    "云聊账号的密码");
+                    "可选：已有云聊账号的密码");
             room = cfg.getString("room", "chat", "HBM交流",
                     "要进的房间名。服务器上现成的有「HBM交流」「大厅~ 都来看看吧(●'◡'●)」");
             pollMillis = cfg.getInt("pollMillis", "chat", 2000, 500, 60000,
@@ -80,9 +87,14 @@ public final class THConfig {
         return u;
     }
 
-    /** 账号填了没有 */
+    /** 填了手动账号没有 */
     public static boolean hasCredentials() {
         return username != null && !username.trim().isEmpty()
                 && password != null && !password.isEmpty();
+    }
+
+    /** 能不能开始登录：手动账号 或 UUID 自动账号 */
+    public static boolean canLogin() {
+        return hasCredentials() || autoAccount;
     }
 }

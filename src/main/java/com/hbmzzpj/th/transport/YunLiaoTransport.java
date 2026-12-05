@@ -46,24 +46,50 @@ public class YunLiaoTransport implements ChatTransport {
 
     private final String base;
     private final String room;
+    /** 登录名（手动账号 或 UUID 自动账号） */
+    private final String user;
+    /** 密码 */
+    private final String pass;
+    /** 自动账号：登录前先尝试注册 */
+    private final boolean autoRegister;
+    /** 想设置的昵称（玩家名）；空 = 不改 */
+    private final String nickname;
     /** 登录后的头像名（可选，界面不用也行） */
     public String avatar = "";
     /** 登录后的显示名 */
     public String displayName = "";
 
-    public YunLiaoTransport(String base, String room) {
+    public YunLiaoTransport(String base, String room, String user, String pass,
+                            boolean autoRegister, String nickname) {
         this.base = base;
         this.room = room == null || room.trim().isEmpty() ? "HBM交流" : room.trim();
+        this.user = user == null ? "" : user;
+        this.pass = pass == null ? "" : pass;
+        this.autoRegister = autoRegister;
+        this.nickname = nickname == null ? "" : nickname;
     }
 
     @Override
     public void connect() throws Exception {
-        if (!THConfig.hasCredentials()) {
-            throw new IllegalStateException("配置里没填云聊账号（config/hbmzzpj_th.cfg）");
+        if (user.isEmpty() || pass.isEmpty()) {
+            throw new IllegalStateException("没有可用的账号（配置里没填，也没拿到玩家 UUID）");
+        }
+        if (autoRegister) {
+            // ★ UUID 账号第一次用要注册。已经注册过会返回 error，忽略即可；
+            //   密码是从 UUID 推出的固定值，所以每次登录都对得上。
+            JsonObject reg = new JsonObject();
+            reg.addProperty("username", user);
+            reg.addProperty("password", pass);
+            reg.addProperty("avatar", "A1");
+            try {
+                http("POST", base + "/api/register", reg.toString(), false);
+            } catch (Throwable ignored) {
+                // 已存在 / 网络抖动都无所谓，下面登录会给出真实结论
+            }
         }
         JsonObject req = new JsonObject();
-        req.addProperty("username", THConfig.username);
-        req.addProperty("password", THConfig.password);
+        req.addProperty("username", user);
+        req.addProperty("password", pass);
         String body = http("POST", base + "/api/login", req.toString(), false);
         JsonObject o = parseObj(body);
         if (o == null) {
@@ -72,8 +98,19 @@ public class YunLiaoTransport implements ChatTransport {
         if (o.has("error")) {
             throw new IllegalStateException("登录失败：" + o.get("error").getAsString());
         }
-        displayName = o.has("displayName") ? o.get("displayName").getAsString() : THConfig.username;
+        displayName = o.has("displayName") ? o.get("displayName").getAsString() : user;
         avatar = o.has("avatar") ? o.get("avatar").getAsString() : "";
+        // UUID 自动账号：把昵称改成玩家名（服务端默认昵称 = 用户名，一串 mc+UUID 不好看）
+        if (autoRegister && !nickname.isEmpty() && !nickname.equals(displayName)) {
+            try {
+                JsonObject prof = new JsonObject();
+                prof.addProperty("displayName", nickname);
+                http("PUT", base + "/api/profile", prof.toString(), true);
+                displayName = nickname;
+            } catch (Throwable ignored) {
+                // 改昵称失败不影响聊天
+            }
+        }
         // 拿一次房间是否存在，免得界面上一直"在线"却没人说话
         fetchRooms();
     }
@@ -226,9 +263,9 @@ public class YunLiaoTransport implements ChatTransport {
     }
 
     /** {"username":"..."}；非 ASCII 字符转成 unicode 转义，保证请求头是纯 ASCII */
-    private static String authHeader() {
+    private String authHeader() {
         StringBuilder sb = new StringBuilder("{\"username\":\"");
-        String u = THConfig.username == null ? "" : THConfig.username;
+        String u = user == null ? "" : user;
         for (int i = 0; i < u.length(); i++) {
             char c = u.charAt(i);
             if (c == '"' || c == '\\') {
