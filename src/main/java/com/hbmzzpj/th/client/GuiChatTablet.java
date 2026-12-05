@@ -1,0 +1,260 @@
+package com.hbmzzpj.th.client;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+import com.hbmzzpj.th.THConfig;
+
+import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.GuiTextField;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.util.text.TextFormatting;
+import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
+
+/**
+ * 聊天平板界面。
+ *
+ * <h3>布局</h3>
+ * <pre>
+ * ┌────────────────────────────────────┐
+ * │ 聊天平板   在线 · global        [x] │  ← 标题 + 状态
+ * │────────────────────────────────────│
+ * │ [12:04] 斯博：今天的DMR稳住了吗     │  ← 消息（可滚动、自动贴底）
+ * │ [12:05] 老王：稳，温度 1200         │
+ * │ ...                                 │
+ * │────────────────────────────────────│
+ * │ [输入框                    ] [发送] │
+ * └────────────────────────────────────┘
+ * </pre>
+ *
+ * <p>★ 界面<b>不等网络</b>：打开时启动后台连接，之后每帧只读内存里的消息表；
+ * 状态栏会显示在线/离线与原因，离线时输入框仍然可用，但发送会提示发不出去。
+ */
+public class GuiChatTablet extends GuiScreen {
+
+    /** 面板尺寸 */
+    private static final int W = 320;
+    private static final int H = 200;
+    /** 一条消息最多折几行 */
+    private static final int MAX_LINES = 4;
+
+    private int left;
+    private int top;
+    private GuiTextField input;
+    /** 滚动偏移（0 = 贴底） */
+    private int scroll;
+
+    public GuiChatTablet() {
+        this.width = W;
+        this.height = H;
+    }
+
+    @Override
+    public void initGui() {
+        Keyboard.enableRepeatEvents(true);
+        left = (this.width - W) / 2;
+        top = (this.height - H) / 2;
+        if (left < 0) {
+            left = 0;
+        }
+        if (top < 0) {
+            top = 0;
+        }
+        input = new GuiTextField(0, this.fontRenderer, left + 8, top + H - 26, W - 76, 18);
+        input.setMaxStringLength(256);
+        input.setFocused(true);
+        // 名字：玩家名（可选后缀服务器目录，避免不同服务器同名玩家混在一起）
+        String me = mc.player == null ? "?" : mc.player.getName();
+        if (THConfig.suffixWithWorld && mc.getIntegratedServer() == null) {
+            me = me + "@" + mc.getCurrentServerData().serverIP;
+        }
+        ChatClient.get().me = me;
+        if (THConfig.autoConnect) {
+            ChatClient.get().start();
+        }
+    }
+
+    @Override
+    public void onGuiClosed() {
+        Keyboard.enableRepeatEvents(false);
+        ChatClient.get().stop();
+        super.onGuiClosed();
+    }
+
+    @Override
+    public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+        this.drawDefaultBackground();
+        ChatClient chat = ChatClient.get();
+
+        // 外框：深底 + 金属边（和 HBMZZ 的面板一个味道）
+        Gui.drawRect(left - 2, top - 2, left + W + 2, top + H + 2, 0xFF6B6B6B);
+        Gui.drawRect(left, top, left + W, top + H, 0xFF1B1D20);
+        Gui.drawRect(left, top, left + W, top + 20, 0xFF2A2E33);
+        // 状态灯
+        int led = chat.state == ChatClient.State.ONLINE ? 0xFF4CD964
+                : (chat.state == ChatClient.State.CONNECTING ? 0xFFFFCC00 : 0xFFE04A4A);
+        Gui.drawRect(left + 8, top + 7, left + 14, top + 13, led);
+
+        this.fontRenderer.drawString("聊天平板", left + 20, top + 6, 0xFFEDE6D6);
+        this.fontRenderer.drawString("· " + THConfig.channel, left + 76, top + 6, 0xFF9A9186);
+        String status = chat.statusText;
+        this.fontRenderer.drawString(status,
+                left + W - 12 - this.fontRenderer.getStringWidth(status), top + 6,
+                chat.state == ChatClient.State.ONLINE ? 0xFF8FD98F : 0xFFE0A32E);
+
+        // 消息区
+        int listTop = top + 24;
+        int listBottom = top + H - 30;
+        drawMessages(chat, listTop, listBottom, mouseX, mouseY);
+
+        // 输入框 + 发送提示
+        input.drawTextBox();
+        if (input.getText().isEmpty() && !input.isFocused()) {
+            this.fontRenderer.drawString("点这里打字…", left + 12, top + H - 22, 0xFF6E6E6E);
+        }
+        this.fontRenderer.drawString("Enter 发送", left + W - 66, top + H - 22, 0xFF6E6E6E);
+
+        // 滚动条
+        int total = totalLines(chat);
+        int visible = (listBottom - listTop) / 10;
+        if (total > visible) {
+            int barX = left + W - 5;
+            Gui.drawRect(barX, listTop, barX + 3, listBottom, 0xFF2A2E33);
+            int h = Math.max(12, (listBottom - listTop) * visible / total);
+            int maxScroll = total - visible;
+            int y = listTop + (listBottom - listTop - h) * (maxScroll - scroll) / Math.max(1, maxScroll);
+            Gui.drawRect(barX, y, barX + 3, y + h, 0xFF6B6B6B);
+        }
+        super.drawScreen(mouseX, mouseY, partialTicks);
+    }
+
+    /** 画消息（从底部往上排，scroll=0 是最新一条贴底） */
+    private void drawMessages(ChatClient chat, int listTop, int listBottom, int mouseX, int mouseY) {
+        List<String> lines = new ArrayList<String>();
+        List<Integer> colors = new ArrayList<Integer>();
+        String me = chat.me;
+        for (ChatMessage m : chat.messages) {
+            String head = "[" + m.clock() + "] " + (m.sender == null ? "?" : m.sender) + "：";
+            boolean mine = m.isMine(me);
+            int color = mine ? 0xFFB8D8FF : 0xFFEDE6D6;
+            int headColor = mine ? 0xFF7FA8D8 : 0xFFE0A32E;
+            // ★ 折行：一条消息最多折 MAX_LINES 行，超出打省略号（聊天不是小说）
+            List<String> wrapped = this.fontRenderer.listFormattedStringToWidth(
+                    (m.text == null ? "" : m.text), W - 40);
+            if (wrapped.isEmpty()) {
+                wrapped.add("");
+            }
+            for (int i = 0; i < Math.min(wrapped.size(), MAX_LINES); i++) {
+                String body = wrapped.get(i);
+                if (i == MAX_LINES - 1 && wrapped.size() > MAX_LINES) {
+                    body = body + "…";
+                }
+                lines.add((i == 0 ? head : "    ") + body);
+                colors.add(i == 0 ? headColor : color);
+            }
+        }
+        // 从底往上画
+        int y = listBottom - 10;
+        int skip = scroll;
+        for (int i = lines.size() - 1; i >= 0 && y >= listTop; i--) {
+            if (skip > 0) {
+                skip--;
+                continue;
+            }
+            String s = lines.get(i);
+            this.fontRenderer.drawString(s, left + 8, y, colors.get(i).intValue());
+            y -= 10;
+        }
+        if (lines.isEmpty()) {
+            this.fontRenderer.drawString("还没有消息。说点什么？", left + 8, listTop + 4, 0xFF6E6E6E);
+        }
+    }
+
+    private int totalLines(ChatClient chat) {
+        int n = 0;
+        for (ChatMessage m : chat.messages) {
+            List<String> wrapped = this.fontRenderer.listFormattedStringToWidth(
+                    m.text == null ? "" : m.text, W - 40);
+            n += Math.max(1, Math.min(wrapped.size(), MAX_LINES));
+        }
+        return n;
+    }
+
+    // ---------------------------------------------------------------- 输入
+
+    @Override
+    protected void keyTyped(char c, int keyCode) throws IOException {
+        if (keyCode == Keyboard.KEY_ESCAPE) {
+            this.mc.displayGuiScreen(null);
+            return;
+        }
+        if (keyCode == Keyboard.KEY_RETURN) {
+            String text = input.getText();
+            if (!text.trim().isEmpty()) {
+                ChatClient.get().send(text);
+                input.setText("");
+                scroll = 0;
+            }
+            return;
+        }
+        // 上/下/PgUp/PgDn 翻消息
+        if (keyCode == Keyboard.KEY_UP) {
+            scroll++;
+            return;
+        }
+        if (keyCode == Keyboard.KEY_DOWN) {
+            scroll = Math.max(0, scroll - 1);
+            return;
+        }
+        if (keyCode == Keyboard.KEY_PRIOR) {
+            scroll += 8;
+            return;
+        }
+        if (keyCode == Keyboard.KEY_NEXT) {
+            scroll = Math.max(0, scroll - 8);
+            return;
+        }
+        input.textboxKeyTyped(c, keyCode);
+    }
+
+    @Override
+    protected void mouseClicked(int mouseX, int mouseY, int button) throws IOException {
+        input.mouseClicked(mouseX, mouseY, button);
+        // 点输入框右边那一块 = 发送
+        if (mouseX >= left + W - 64 && mouseX <= left + W - 8
+                && mouseY >= top + H - 26 && mouseY <= top + H - 8) {
+            String text = input.getText();
+            if (!text.trim().isEmpty()) {
+                ChatClient.get().send(text);
+                input.setText("");
+                scroll = 0;
+            }
+        }
+        super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public void handleMouseInput() throws IOException {
+        super.handleMouseInput();
+        int wheel = Mouse.getEventDWheel();
+        if (wheel != 0) {
+            scroll += wheel > 0 ? 2 : -2;
+            if (scroll < 0) {
+                scroll = 0;
+            }
+        }
+    }
+
+    /** 有新消息时自动贴底（但玩家正在往上翻时不要抢） */
+    @Override
+    public void updateScreen() {
+        input.updateCursorCounter();
+        ChatClient chat = ChatClient.get();
+        if (scroll == 0 && !chat.messages.isEmpty()) {
+            scroll = 0;
+        }
+    }
+}
