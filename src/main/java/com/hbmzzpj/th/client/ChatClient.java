@@ -49,6 +49,11 @@ public final class ChatClient {
     private final ConcurrentLinkedQueue<ChatMessage> echoes = new ConcurrentLinkedQueue<ChatMessage>();
     private final ConcurrentLinkedQueue<String> outbox = new ConcurrentLinkedQueue<String>();
     private final ConcurrentLinkedQueue<String> notices = new ConcurrentLinkedQueue<String>();
+    /** 待弹窗的新消息（界面关着时用；界面开着就不弹） */
+    private final ConcurrentLinkedQueue<ChatMessage> toastQueue =
+            new ConcurrentLinkedQueue<ChatMessage>();
+    /** 上一轮的消息 key 集合，用来判断"哪些是新的" */
+    private java.util.Set<String> lastKeys = new java.util.HashSet<String>();
 
     private ChatTransport transport;
     /** 玩家的 UUID（UUID 自动账号用） */
@@ -159,6 +164,19 @@ public final class ChatClient {
         // 服务端整份替换
         List<ChatMessage> snap;
         while ((snap = snapshots.poll()) != null) {
+            java.util.Set<String> nowKeys = new java.util.HashSet<String>();
+            for (ChatMessage m : snap) {
+                nowKeys.add(m.key());
+            }
+            // ★ 新消息 = 这一轮有、上一轮没有的；自己发的不弹
+            if (!lastKeys.isEmpty()) {
+                for (ChatMessage m : snap) {
+                    if (!lastKeys.contains(m.key()) && !m.isMine(me)) {
+                        toastQueue.add(m);
+                    }
+                }
+            }
+            lastKeys = nowKeys;
             messages.clear();
             messages.addAll(snap);
             java.util.Collections.sort(messages);
@@ -195,6 +213,11 @@ public final class ChatClient {
             dirty = false;
             save();
         }
+    }
+
+    /** 取走一条待弹窗的消息（界面/overlay 调） */
+    public ChatMessage pollToast() {
+        return toastQueue.poll();
     }
 
     private void save() {

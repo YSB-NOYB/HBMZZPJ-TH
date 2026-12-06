@@ -33,14 +33,34 @@ public final class THConfig {
     public static int historyLimit = 300;
     /** 打开界面时自动连接 */
     public static boolean autoConnect = true;
+    /**
+     * 消息提示：开着时只要平板在背包里就一直连着云聊，新消息在右下角弹窗。
+     * 界面右上角那三个点就是改这个。
+     */
+    public static boolean notify = false;
     /** 用 displayName 显示（关掉就用登录名） */
     public static boolean useDisplayName = true;
+
+    /** 留着 Configuration 实例，界面上改开关时才能写回文件 */
+    private static Configuration cfgInstance;
 
     private THConfig() {
     }
 
+    /** 改"消息提示"开关并写盘（界面里三个点用这个） */
+    public static void setNotify(boolean on) {
+        notify = on;
+        if (cfgInstance != null) {
+            cfgInstance.get("chat", "notify", notify,
+                    "消息提示：开着时只要平板在背包里就一直连着云聊，新消息右下角弹窗")
+                    .setValue(notify);
+            cfgInstance.save();
+        }
+    }
+
     public static void load(File file) {
         Configuration cfg = new Configuration(file);
+        cfgInstance = cfg;
         try {
             cfg.load();
             endpoint = cfg.getString("endpoint", "chat", "https://liaotian.ysbdwz.dpdns.org",
@@ -61,6 +81,8 @@ public final class THConfig {
                     "本地保留多少条聊天记录");
             autoConnect = cfg.getBoolean("autoConnect", "chat", true,
                     "打开界面时自动连接");
+            notify = cfg.getBoolean("notify", "chat", false,
+                    "消息提示：开着时只要平板在背包里就一直连着云聊，新消息右下角弹窗");
             useDisplayName = cfg.getBoolean("useDisplayName", "chat", true,
                     "显示名用云端昵称（关掉就用登录名）");
         } catch (Exception e) {

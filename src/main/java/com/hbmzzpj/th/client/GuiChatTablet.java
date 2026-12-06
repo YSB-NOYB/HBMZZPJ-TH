@@ -41,6 +41,10 @@ public class GuiChatTablet extends GuiScreen {
     /** 一条消息最多折几行 */
     private static final int MAX_LINES = 4;
 
+    /** 右上角"三个点"按钮的尺寸（点开/关消息提示） */
+    private static final int DOTS_W = 22;
+    private static final int DOTS_H = 12;
+
     private int left;
     private int top;
     private GuiTextField input;
@@ -70,6 +74,7 @@ public class GuiChatTablet extends GuiScreen {
         if (mc.player != null) {
             ChatClient.get().player(mc.player.getUniqueID().toString(), mc.player.getName());
         }
+        TabletPresence.markPresent();
         if (THConfig.autoConnect && THConfig.canLogin()) {
             ChatClient.get().start();
         }
@@ -99,9 +104,20 @@ public class GuiChatTablet extends GuiScreen {
         this.fontRenderer.drawString("聊天平板", left + 20, top + 6, 0xFFEDE6D6);
         String roomLabel = "· " + (chat.room == null || chat.room.isEmpty() ? THConfig.room : chat.room);
         this.fontRenderer.drawString(roomLabel, left + 76, top + 6, 0xFF9A9186);
+        // 右上角三个点：消息提示开关（亮 = 开）
+        int dotsX = left + W - DOTS_W - 4;
+        int dotsY = top + 4;
+        boolean on = THConfig.notify;
+        Gui.drawRect(dotsX, dotsY, dotsX + DOTS_W, dotsY + DOTS_H,
+                on ? 0xFF2E4A2E : 0xFF2A2E33);
+        int dotColor = on ? 0xFF8FD98F : 0xFF6E6E6E;
+        for (int i = 0; i < 3; i++) {
+            int dx = dotsX + 5 + i * 6;
+            Gui.drawRect(dx, dotsY + 5, dx + 3, dotsY + 8, dotColor);
+        }
         String status = chat.statusText;
         this.fontRenderer.drawString(status,
-                left + W - 12 - this.fontRenderer.getStringWidth(status), top + 6,
+                dotsX - 6 - this.fontRenderer.getStringWidth(status), top + 6,
                 chat.state == ChatClient.State.ONLINE ? 0xFF8FD98F : 0xFFE0A32E);
 
         // 消息区
@@ -114,7 +130,9 @@ public class GuiChatTablet extends GuiScreen {
         if (input.getText().isEmpty() && !input.isFocused()) {
             this.fontRenderer.drawString("点这里打字…", left + 12, top + H - 22, 0xFF6E6E6E);
         }
-        this.fontRenderer.drawString("Enter 发送", left + W - 66, top + H - 22, 0xFF6E6E6E);
+        this.fontRenderer.drawString(THConfig.notify ? "提示：开" : "提示：关",
+                left + W - 96, top + H - 22, THConfig.notify ? 0xFF8FD98F : 0xFF6E6E6E);
+        this.fontRenderer.drawString("Enter 发送", left + W - 48, top + H - 22, 0xFF6E6E6E);
 
         // 滚动条
         int total = totalLines(chat);
@@ -224,6 +242,19 @@ public class GuiChatTablet extends GuiScreen {
 
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int button) throws IOException {
+        // 三个点：开关消息提示
+        int dotsX = left + W - DOTS_W - 4;
+        int dotsY = top + 4;
+        if (mouseX >= dotsX && mouseX < dotsX + DOTS_W && mouseY >= dotsY && mouseY < dotsY + DOTS_H) {
+            boolean on = !THConfig.notify;
+            THConfig.setNotify(on);
+            ChatToasts.info("消息提示", on ? "已打开：平板在背包里就一直在线的" : "已关闭");
+            if (on) {
+                // 立刻连一次，不用等界面关掉
+                TabletPresence.tick();
+            }
+            return;
+        }
         input.mouseClicked(mouseX, mouseY, button);
         // 点输入框右边那一块 = 发送
         if (mouseX >= left + W - 64 && mouseX <= left + W - 8

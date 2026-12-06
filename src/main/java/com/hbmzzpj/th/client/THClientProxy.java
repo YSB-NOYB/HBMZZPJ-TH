@@ -65,6 +65,7 @@ public class THClientProxy extends THCommonProxy {
     public void init(FMLInitializationEvent event) {
         super.init(event);
         MinecraftForge.EVENT_BUS.register(new ChatTickHandler());
+        MinecraftForge.EVENT_BUS.register(new ChatToasts());
         selfCheck();
         THMod.log.info("聊天平板客户端就绪");
     }
@@ -77,6 +78,9 @@ public class THClientProxy extends THCommonProxy {
                 return;
             }
             ChatClient.pump();
+            // 背包里有平板就一直连着（开关在界面右上角三个点）
+            TabletPresence.tick();
+            ChatToasts.pump();
         }
     }
 }
