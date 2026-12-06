@@ -31,8 +31,8 @@ public class ItemChatTablet extends Item {
         setRegistryName(THMod.MODID, "chat_tablet");
         setUnlocalizedName(THMod.MODID + ".chat_tablet");
         setMaxStackSize(1);
-        // ★ 不设创造栏 = 创造背包里根本看不到
-        setCreativeTab(net.minecraft.creativetab.CreativeTabs.MISC);
+        // ★ 独立的创造栏：投进「杂项」会被几百个原版物品淹掉
+        setCreativeTab(THTab.TAB);
     }
 
     @Override
