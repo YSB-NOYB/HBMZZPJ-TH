@@ -67,6 +67,25 @@ public final class ChatHistory {
                         m.timestamp = o.has("timestamp") ? o.get("timestamp").getAsLong() : 0L;
                         m.type = o.has("type") ? o.get("type").getAsString() : "";
                         m.ai = o.has("ai") && o.get("ai").getAsBoolean();
+                        if (o.has("file") && o.get("file").isJsonObject()) {
+                            JsonObject fo = o.getAsJsonObject("file");
+                            MediaFile mf = new MediaFile();
+                            if (fo.has("id")) {
+                                mf.id = fo.get("id").getAsString();
+                            }
+                            if (fo.has("name")) {
+                                mf.name = fo.get("name").getAsString();
+                            }
+                            if (fo.has("path")) {
+                                mf.path = fo.get("path").getAsString();
+                            }
+                            if (fo.has("size")) {
+                                mf.size = fo.get("size").getAsLong();
+                            }
+                            if (mf.valid()) {
+                                m.file = mf;
+                            }
+                        }
                         out.add(m);
                     }
                 }
@@ -91,6 +110,14 @@ public final class ChatHistory {
                 o.addProperty("timestamp", m.timestamp);
                 o.addProperty("type", m.type);
                 o.addProperty("ai", m.ai);
+                if (m.file != null && m.file.valid()) {
+                    JsonObject fo = new JsonObject();
+                    fo.addProperty("id", m.file.id);
+                    fo.addProperty("name", m.file.name);
+                    fo.addProperty("path", m.file.path);
+                    fo.addProperty("size", m.file.size);
+                    o.add("file", fo);
+                }
                 arr.add(o);
             }
             JsonObject root = new JsonObject();

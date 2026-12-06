@@ -201,7 +201,33 @@ public class YunLiaoTransport implements ChatTransport {
         m.timestamp = o.has("timestamp") ? o.get("timestamp").getAsLong() : System.currentTimeMillis();
         m.type = o.has("type") && !o.get("type").isJsonNull() ? o.get("type").getAsString() : "";
         m.ai = o.has("ai") && o.get("ai").getAsBoolean();
+        m.file = parseFile(o);
         return m;
+    }
+
+    /** 解析 file 字段（图片/音频消息），没有就返回 null */
+    private static com.hbmzzpj.th.client.MediaFile parseFile(JsonObject o) {
+        if (!o.has("file") || !o.get("file").isJsonObject()) {
+            return null;
+        }
+        JsonObject f = o.getAsJsonObject("file");
+        com.hbmzzpj.th.client.MediaFile mf = new com.hbmzzpj.th.client.MediaFile();
+        if (f.has("id") && !f.get("id").isJsonNull()) {
+            mf.id = f.get("id").getAsString();
+        }
+        if (f.has("name") && !f.get("name").isJsonNull()) {
+            mf.name = f.get("name").getAsString();
+        }
+        if (f.has("path") && !f.get("path").isJsonNull()) {
+            mf.path = f.get("path").getAsString();
+        }
+        if (f.has("size") && !f.get("size").isJsonNull()) {
+            try {
+                mf.size = f.get("size").getAsLong();
+            } catch (Throwable ignored) {
+            }
+        }
+        return mf.valid() ? mf : null;
     }
 
     private static JsonObject parseObj(String body) {

@@ -22,6 +22,8 @@ public class ChatMessage implements Comparable<ChatMessage> {
     public long timestamp;
     /** 类型："file" = 文件消息；null/空 = 普通文本 */
     public String type = "";
+    /** 文件消息附带的 file 字段（图片/音频才用得上）；普通消息为 null */
+    public MediaFile file;
     /** AI 发的？ */
     public boolean ai;
 

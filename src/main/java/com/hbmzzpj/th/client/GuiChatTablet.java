@@ -1,5 +1,6 @@
 package com.hbmzzpj.th.client;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,12 +45,19 @@ public class GuiChatTablet extends GuiScreen {
     /** 右上角"三个点"按钮的尺寸（点开/关消息提示） */
     private static final int DOTS_W = 22;
     private static final int DOTS_H = 12;
+    /** 标题栏 ♪ / ▣ 按钮：音乐 / 图片库 */
+    private static final int TBTN_W = 16;
+    private static final int TBTN_H = 12;
 
     private int left;
     private int top;
     private GuiTextField input;
     /** 滚动偏移（0 = 贴底） */
     private int scroll;
+
+    /** 可点击的媒体链接区域（每帧重画时收集）：x1,y1,x2,y2,消息 */
+    private final List<int[]> mediaHits = new ArrayList<int[]>();
+    private final List<ChatMessage> mediaMsgs = new ArrayList<ChatMessage>();
 
     public GuiChatTablet() {
         this.width = W;
@@ -115,9 +123,17 @@ public class GuiChatTablet extends GuiScreen {
             int dx = dotsX + 5 + i * 6;
             Gui.drawRect(dx, dotsY + 5, dx + 3, dotsY + 8, dotColor);
         }
+        // ♪ 音乐 / ▣ 图片库 两个快捷入口
+        int musicX = musicBtnX();
+        int imageX = imageBtnX();
+        Gui.drawRect(musicX, dotsY, musicX + TBTN_W, dotsY + TBTN_H, 0xFF2A2E33);
+        Gui.drawRect(imageX, dotsY, imageX + TBTN_W, dotsY + TBTN_H, 0xFF2A2E33);
+        this.fontRenderer.drawString("♪", musicX + 4, dotsY + 2, 0xFF8FD98F);
+        this.fontRenderer.drawString("▣", imageX + 3, dotsY + 2, 0xFFB8D8FF);
+
         String status = chat.statusText;
         this.fontRenderer.drawString(status,
-                dotsX - 6 - this.fontRenderer.getStringWidth(status), top + 6,
+                imageX - 6 - this.fontRenderer.getStringWidth(status), top + 6,
                 chat.state == ChatClient.State.ONLINE ? 0xFF8FD98F : 0xFFE0A32E);
 
         // 消息区
@@ -150,14 +166,40 @@ public class GuiChatTablet extends GuiScreen {
 
     /** 画消息（从底部往上排，scroll=0 是最新一条贴底） */
     private void drawMessages(ChatClient chat, int listTop, int listBottom, int mouseX, int mouseY) {
+        mediaHits.clear();
+        mediaMsgs.clear();
         List<String> lines = new ArrayList<String>();
         List<Integer> colors = new ArrayList<Integer>();
+        List<ChatMessage> lineMsg = new ArrayList<ChatMessage>();
         String me = chat.me;
         for (ChatMessage m : chat.messages) {
             String head = "[" + m.clock() + "] " + m.shownName() + "：";
             boolean mine = m.isMine(me);
             int color = mine ? 0xFFB8D8FF : 0xFFEDE6D6;
             int headColor = mine ? 0xFF7FA8D8 : 0xFFE0A32E;
+            // ★ 文件消息渲染成可点击链接：图片/音乐/普通文件
+            if (m.file != null && m.file.valid() && "file".equals(m.type)) {
+                String name = m.file.name == null ? "文件" : m.file.name;
+                String kind;
+                int linkColor;
+                if (MediaFiles.isImage(name)) {
+                    kind = "▣ 图片";
+                    linkColor = 0xFF8FD98F;
+                } else if (MediaFiles.isAudio(name)) {
+                    kind = "♪ 音乐";
+                    linkColor = 0xFFB8D8FF;
+                } else {
+                    kind = "📎 文件";
+                    linkColor = 0xFFE0A32E;
+                }
+                if (name.length() > 26) {
+                    name = name.substring(0, 26) + "…";
+                }
+                lines.add(head + kind + " " + name);
+                colors.add(linkColor);
+                lineMsg.add(m);
+                continue;
+            }
             // ★ 折行：一条消息最多折 MAX_LINES 行，超出打省略号（聊天不是小说）
             List<String> wrapped = this.fontRenderer.listFormattedStringToWidth(
                     (m.text == null ? "" : m.text), W - 40);
@@ -171,6 +213,7 @@ public class GuiChatTablet extends GuiScreen {
                 }
                 lines.add((i == 0 ? head : "    ") + body);
                 colors.add(i == 0 ? headColor : color);
+                lineMsg.add(null);
             }
         }
         // 从底往上画
@@ -183,6 +226,13 @@ public class GuiChatTablet extends GuiScreen {
             }
             String s = lines.get(i);
             this.fontRenderer.drawString(s, left + 8, y, colors.get(i).intValue());
+            ChatMessage linked = lineMsg.get(i);
+            if (linked != null && linked.file != null
+                    && (MediaFiles.isImage(linked.file.name) || MediaFiles.isAudio(linked.file.name))) {
+                int tw = this.fontRenderer.getStringWidth(s);
+                mediaHits.add(new int[]{left + 8, y - 1, left + 8 + tw, y + 9});
+                mediaMsgs.add(linked);
+            }
             y -= 10;
         }
         if (lines.isEmpty()) {
@@ -196,11 +246,49 @@ public class GuiChatTablet extends GuiScreen {
     private int totalLines(ChatClient chat) {
         int n = 0;
         for (ChatMessage m : chat.messages) {
+            if (m.file != null && m.file.valid() && "file".equals(m.type)) {
+                n += 1;
+                continue;
+            }
             List<String> wrapped = this.fontRenderer.listFormattedStringToWidth(
                     m.text == null ? "" : m.text, W - 40);
             n += Math.max(1, Math.min(wrapped.size(), MAX_LINES));
         }
         return n;
+    }
+
+    private int musicBtnX() {
+        return left + W - DOTS_W - 4 - TBTN_W - 6;
+    }
+
+    private int imageBtnX() {
+        return left + W - DOTS_W - 4 - TBTN_W * 2 - 8;
+    }
+
+    /** 点开图片或音频 */
+    private void openMedia(MediaFile mf) {
+        if (MediaFiles.isImage(mf.name)) {
+            mc.displayGuiScreen(new GuiImageView(this, mf));
+        } else if (MediaFiles.isAudio(mf.name)) {
+            // 音频直接丢给播放器，界面切到音乐播放器看状态
+            MusicPlayer.get().stop();
+            loadingAudio(mf);
+            mc.displayGuiScreen(new GuiMusic(this));
+        }
+    }
+
+    private void loadingAudio(final MediaFile mf) {
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File f = MediaFiles.get(mf);
+                if (f != null) {
+                    MusicPlayer.get().play(mf.name, f);
+                }
+            }
+        }, "HBMZZPJ-TH-AudioLoad");
+        t.setDaemon(true);
+        t.start();
     }
 
     // ---------------------------------------------------------------- 输入
@@ -254,6 +342,28 @@ public class GuiChatTablet extends GuiScreen {
                 TabletPresence.tick();
             }
             return;
+        }
+        // ♪ 音乐 / ▣ 图片库
+        if (mouseX >= musicBtnX() && mouseX < musicBtnX() + TBTN_W
+                && mouseY >= dotsY && mouseY < dotsY + TBTN_H) {
+            mc.displayGuiScreen(new GuiMusic(this));
+            return;
+        }
+        if (mouseX >= imageBtnX() && mouseX < imageBtnX() + TBTN_W
+                && mouseY >= dotsY && mouseY < dotsY + TBTN_H) {
+            mc.displayGuiScreen(new GuiImageGallery(this));
+            return;
+        }
+        // 消息里的图片/音乐链接：点一下打开
+        for (int i = 0; i < mediaHits.size(); i++) {
+            int[] h = mediaHits.get(i);
+            if (mouseX >= h[0] && mouseX <= h[2] && mouseY >= h[1] && mouseY <= h[3]) {
+                ChatMessage m = i < mediaMsgs.size() ? mediaMsgs.get(i) : null;
+                if (m != null && m.file != null) {
+                    openMedia(m.file);
+                }
+                return;
+            }
         }
         input.mouseClicked(mouseX, mouseY, button);
         // 点输入框右边那一块 = 发送

@@ -54,6 +54,26 @@ HBMZZ 的附属模组：一块**内置聊天平板**。右键打开聊天窗口�
 > 常驻登录的检查是每 0.5 秒扫一次背包，**只在"在场/不在场"变化时**调 start/stop，
 > 不会反复重连。
 
+## 音乐在线播放 / 图片查看
+
+聊天平板标题栏多了两个按钮：**♪ 音乐** 和 **▣ 图片库**。
+聊天里别人发的文件消息会渲染成可点的 `♪ 音乐 xxx.mp3` / `▣ 图片 xxx.png` 链接。
+
+- **♪ 音乐播放器**：上半段列出聊天里发过的音频（ogg/mp3/wav/flac/m4a…），点一下就放；
+  下方输入栏可以贴**在线音频直链**，回车或点「播放链接」即可在线播放。
+  支持暂停/继续、停止、音量 ±。
+- **▣ 图片查看器**：点聊天里的图片链接、或从图片库里选，打开全屏查看；
+  滚轮缩放、左键拖动平移、R 复位、ESC 返回。
+- 文件下载到 `config/hbmzzpj_th/media/`，按文件 id 缓存，重复点不重复下。
+
+音频解码<b>复用 HBMZZ 主模组下载的 ffmpeg</b>（`config/rsaudiofm/bin/ffmpeg.exe`），
+通过反射调用 HBMZZ 的 `FfmpegFinder`，没有硬编码依赖；主模组没装时退到游戏目录/PATH 里
+现成的 ffmpeg。ffmpeg 把音频转成 s16le PCM，本地声卡播放。首次启动 HBMZZ 会自动下载
+ffmpeg，不用另外装。
+
+> 只有图片查看走 Java 自带 ImageIO（png/jpg/gif/bmp/webp）；音频必须要有 ffmpeg。
+> 没有 ffmpeg 时点播放会在状态栏写明原因，不会崩。
+
 ## 配置（`config/hbmzzpj_th.cfg`）
 
 **两种账号模式，默认不用填任何东西**：
@@ -175,9 +195,16 @@ src/main/java/com/hbmzzpj/th/
 ├─ client/
 │  ├─ THClientProxy.java     客户端代理 + 客户端 tick
 │  ├─ ChatClient.java        一个后台线程 + 两条队列：连接 / 轮询 / 发送 / 退避重连
-│  ├─ ChatMessage.java       一条消息
+│  ├─ ChatMessage.java       一条消息（含 file 字段）
 │  ├─ ChatHistory.java       本地历史（config/hbmzzpj_th/history-<频道>.json）
-│  └─ GuiChatTablet.java     聊天界面（折行、滚动、状态灯、Enter 发送）
+│  ├─ GuiChatTablet.java     聊天界面（折行、滚动、状态灯、媒体链接、Enter 发送）
+│  ├─ MediaFile.java         云聊 file 字段的数据模型
+│  ├─ MediaFiles.java        文件下载/缓存/类型识别（图片/音频）
+│  ├─ FfmpegBridge.java      反射复用 HBMZZ 下载的 ffmpeg，解码成 PCM
+│  ├─ MusicPlayer.java       SourceDataLine 播放 PCM，暂停/音量
+│  ├─ GuiMusic.java          音乐播放器界面（列表 + 在线链接 + 控制）
+│  ├─ GuiImageView.java      图片查看器（缩放/平移）
+│  └─ GuiImageGallery.java   聊天图片库
 ├─ transport/
 │  ├─ ChatTransport.java     传输层接口（以后加 WebSocket 只加实现类）
 │  └─ HttpChatTransport.java HTTP 轮询实现（上面的协议）
