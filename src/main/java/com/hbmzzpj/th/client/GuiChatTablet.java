@@ -91,7 +91,10 @@ public class GuiChatTablet extends GuiScreen {
     @Override
     public void onGuiClosed() {
         Keyboard.enableRepeatEvents(false);
-        ChatClient.get().stop();
+        // ★ 不在这里无条件 stop：点开截图/音乐/图片库子面板时主界面也会关，
+        //   一刀切 stop 会让子面板里的发送永远"离线"。连不连交给 TabletPresence
+        //   按"背包里有没有平板 + 有没有开着面板"每 0.5 秒判断一次。
+        //   真正退场（背包没平板、notify 也关）时 tick 自然会 stop。
         super.onGuiClosed();
     }
 

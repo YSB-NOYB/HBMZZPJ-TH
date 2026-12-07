@@ -166,8 +166,15 @@ public final class ChatClient {
             return;
         }
         if (!running) {
-            notices.add("离线：截图没有发出去");
-            return;
+            // 兜底重连：点发送时连接恰好断了（或刚从别的界面切过来），
+            // 有账号就立刻拉起来，把截图排队；没账号才明确告诉用户发不出去。
+            if (THConfig.canLogin() && !playerUuid.isEmpty()) {
+                start();
+            }
+            if (!running) {
+                notices.add("离线：截图没有发出去（没登录或没拿到账号）");
+                return;
+            }
         }
         fileOutbox.add(file);
         notices.add("正在上传截图：" + file.getName());

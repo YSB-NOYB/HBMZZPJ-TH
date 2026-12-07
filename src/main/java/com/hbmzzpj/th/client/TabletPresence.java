@@ -58,7 +58,10 @@ public final class TabletPresence {
         }
         // ★ 界面开着也算"在场"：否则关掉提示后一打开界面，tick 就会把它 stop 掉，
         //   界面立刻变成离线（这个坑第一版就踩了）。
-        boolean guiOpen = mc.currentScreen instanceof GuiChatTablet;
+        // ★ 所有子面板都得算：从聊天平板点开截图/音乐/图片库时，currentScreen 已经不是
+        //   GuiChatTablet 了。只认主面板的话，打开截图列表那一下会把连接停掉，
+        //   而 wasPresent 没变 → tick 不会重连 → 截图永远是"离线：没有发出去"。
+        boolean guiOpen = isTabletGui(mc.currentScreen);
         boolean present = hasTablet(player) && (THConfig.notify || guiOpen);
         if (present == wasPresent) {
             return;
@@ -73,6 +76,13 @@ public final class TabletPresence {
         } else {
             chat.stop();
         }
+    }
+
+    /** 当前界面是不是聊天平板的某一个面板（主界面 + 所有子面板） */
+    public static boolean isTabletGui(net.minecraft.client.gui.GuiScreen gui) {
+        return gui instanceof GuiChatTablet || gui instanceof GuiScreenshots
+                || gui instanceof GuiMusic || gui instanceof GuiImageGallery
+                || gui instanceof GuiImageView;
     }
 
     /** 界面打开时也算"在场"（免得关掉提示后打开界面反而不连） */
