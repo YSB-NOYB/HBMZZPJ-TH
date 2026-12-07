@@ -45,7 +45,7 @@ public class GuiChatTablet extends GuiScreen {
     /** 右上角"三个点"按钮的尺寸（点开/关消息提示） */
     private static final int DOTS_W = 22;
     private static final int DOTS_H = 12;
-    /** 标题栏 ♪ / ▣ 按钮：音乐 / 图片库 */
+    /** 标题栏 ♪ / ▣ / 截 按钮：音乐 / 图片库 / 截图列表 */
     private static final int TBTN_W = 16;
     private static final int TBTN_H = 12;
 
@@ -123,17 +123,20 @@ public class GuiChatTablet extends GuiScreen {
             int dx = dotsX + 5 + i * 6;
             Gui.drawRect(dx, dotsY + 5, dx + 3, dotsY + 8, dotColor);
         }
-        // ♪ 音乐 / ▣ 图片库 两个快捷入口
+        // ♪ 音乐 / ▣ 图片库 / 截 截图列表 三个快捷入口
         int musicX = musicBtnX();
         int imageX = imageBtnX();
+        int shotX = shotBtnX();
         Gui.drawRect(musicX, dotsY, musicX + TBTN_W, dotsY + TBTN_H, 0xFF2A2E33);
         Gui.drawRect(imageX, dotsY, imageX + TBTN_W, dotsY + TBTN_H, 0xFF2A2E33);
+        Gui.drawRect(shotX, dotsY, shotX + TBTN_W, dotsY + TBTN_H, 0xFF2A2E33);
         this.fontRenderer.drawString("♪", musicX + 4, dotsY + 2, 0xFF8FD98F);
         this.fontRenderer.drawString("▣", imageX + 3, dotsY + 2, 0xFFB8D8FF);
+        this.fontRenderer.drawString("截", shotX + 3, dotsY + 2, 0xFFE0A32E);
 
-        String status = chat.statusText;
+        String status = this.fontRenderer.trimStringToWidth(chat.statusText, shotX - 6 - (left + 134));
         this.fontRenderer.drawString(status,
-                imageX - 6 - this.fontRenderer.getStringWidth(status), top + 6,
+                shotX - 6 - this.fontRenderer.getStringWidth(status), top + 6,
                 chat.state == ChatClient.State.ONLINE ? 0xFF8FD98F : 0xFFE0A32E);
 
         // 消息区
@@ -265,6 +268,10 @@ public class GuiChatTablet extends GuiScreen {
         return left + W - DOTS_W - 4 - TBTN_W * 2 - 8;
     }
 
+    private int shotBtnX() {
+        return left + W - DOTS_W - 4 - TBTN_W * 3 - 10;
+    }
+
     /** 点开图片或音频 */
     private void openMedia(MediaFile mf) {
         if (MediaFiles.isImage(mf.name)) {
@@ -352,6 +359,11 @@ public class GuiChatTablet extends GuiScreen {
         if (mouseX >= imageBtnX() && mouseX < imageBtnX() + TBTN_W
                 && mouseY >= dotsY && mouseY < dotsY + TBTN_H) {
             mc.displayGuiScreen(new GuiImageGallery(this));
+            return;
+        }
+        if (mouseX >= shotBtnX() && mouseX < shotBtnX() + TBTN_W
+                && mouseY >= dotsY && mouseY < dotsY + TBTN_H) {
+            mc.displayGuiScreen(new GuiScreenshots(this));
             return;
         }
         // 消息里的图片/音乐链接：点一下打开

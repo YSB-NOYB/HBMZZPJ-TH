@@ -1,6 +1,8 @@
 package com.hbmzzpj.th.transport;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -9,6 +11,9 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+
+import javax.xml.bind.DatatypeConverter;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -160,6 +165,87 @@ public class YunLiaoTransport implements ChatTransport {
             return parse(o.getAsJsonObject("message"));
         }
         return null;
+    }
+
+    /** 服务端单文件上限 2MB（和网页前端一致），超了直接拒，别浪费带宽 */
+    private static final long MAX_FILE_BYTES = 2L * 1024L * 1024L;
+
+    /**
+     * 上传一个文件到当前房间。
+     *
+     * <pre>
+     * POST /api/files/upload
+     * {"conv":"room:HBM交流","name":"xx.png","path":"","size":123,"type":"image/png","data":"base64..."}
+     * → 200 {"message":{...,"type":"file","file":{...}}}
+     * </pre>
+     * ★ conv 必须是 {@code room:}+房间名 —— 实测只有这样消息才落进 {@code GET /api/messages/房间}。
+     * ★ 带 X-Auth；服务端用 user 字段标明是谁发的。
+     */
+    @Override
+    public ChatMessage sendFile(File file) throws Exception {
+        if (file == null || !file.isFile()) {
+            throw new java.io.IOException("文件不存在：" + (file == null ? "null" : file.getName()));
+        }
+        long size = file.length();
+        if (size <= 0L) {
+            throw new java.io.IOException("空文件：" + file.getName());
+        }
+        if (size > MAX_FILE_BYTES) {
+            throw new java.io.IOException("超过 2MB，服务端不让传：" + file.getName()
+                    + "（" + (size / 1024L) + "KB）");
+        }
+        byte[] bytes = new byte[(int) size];
+        FileInputStream fin = new FileInputStream(file);
+        try {
+            int off = 0;
+            while (off < bytes.length) {
+                int n = fin.read(bytes, off, bytes.length - off);
+                if (n <= 0) {
+                    break;
+                }
+                off += n;
+            }
+            if (off < bytes.length) {
+                byte[] exact = new byte[off];
+                System.arraycopy(bytes, 0, exact, 0, off);
+                bytes = exact;
+            }
+        } finally {
+            fin.close();
+        }
+
+        JsonObject req = new JsonObject();
+        req.addProperty("conv", "room:" + room);
+        req.addProperty("name", file.getName());
+        req.addProperty("path", "");
+        req.addProperty("size", bytes.length);
+        req.addProperty("type", mimeOf(file.getName()));
+        req.addProperty("data", DatatypeConverter.printBase64Binary(bytes));
+
+        String body = http("POST", base + "/api/files/upload", req.toString(), true);
+        JsonObject o = parseObj(body);
+        if (o == null) {
+            return null;
+        }
+        if (o.has("error")) {
+            throw new IllegalStateException(o.get("error").getAsString());
+        }
+        if (o.has("message") && o.get("message").isJsonObject()) {
+            return parse(o.getAsJsonObject("message"));
+        }
+        return null;
+    }
+
+    private static String mimeOf(String name) {
+        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".bmp")) return "image/bmp";
+        if (lower.endsWith(".ogg")) return "audio/ogg";
+        if (lower.endsWith(".mp3")) return "audio/mpeg";
+        return "application/octet-stream";
     }
 
     @Override

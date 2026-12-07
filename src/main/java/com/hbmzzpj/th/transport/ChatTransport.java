@@ -1,5 +1,6 @@
 package com.hbmzzpj.th.transport;
 
+import java.io.File;
 import java.util.List;
 
 import com.hbmzzpj.th.client.ChatMessage;
@@ -24,6 +25,12 @@ public interface ChatTransport {
 
     /** 发一条消息，返回服务器分配的消息（或 null = 成功但没回执） */
     ChatMessage send(String sender, String text) throws Exception;
+
+    /**
+     * 上传一个文件（当前只用来发截图）。返回服务端那条 file 消息；
+     * 失败抛异常，由调用方转成界面提示。同样在后台线程调用。
+     */
+    ChatMessage sendFile(File file) throws Exception;
 
     /** 关掉连接 */
     void close();

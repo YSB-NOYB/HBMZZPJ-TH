@@ -1,5 +1,6 @@
 package com.hbmzzpj.th.client;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -48,6 +49,8 @@ public final class ChatClient {
             new ConcurrentLinkedQueue<List<ChatMessage>>();
     private final ConcurrentLinkedQueue<ChatMessage> echoes = new ConcurrentLinkedQueue<ChatMessage>();
     private final ConcurrentLinkedQueue<String> outbox = new ConcurrentLinkedQueue<String>();
+    /** 待上传的截图（截图面板点一下丢进来，后台线程上传） */
+    private final ConcurrentLinkedQueue<File> fileOutbox = new ConcurrentLinkedQueue<File>();
     private final ConcurrentLinkedQueue<String> notices = new ConcurrentLinkedQueue<String>();
     /** 待弹窗的新消息（界面关着时用；界面开着就不弹） */
     private final ConcurrentLinkedQueue<ChatMessage> toastQueue =
@@ -153,6 +156,23 @@ public final class ChatClient {
         outbox.add(t);
     }
 
+    /**
+     * 发一张截图（界面调）。走和文字消息一样的后台队列：上传成功后服务端回执
+     * 会作为一条 file 消息回到消息表；网络问题不卡界面，只在状态栏提示。
+     */
+    public void sendScreenshot(File file) {
+        if (file == null || !file.isFile()) {
+            notices.add("截图不存在：" + (file == null ? "null" : file.getName()));
+            return;
+        }
+        if (!running) {
+            notices.add("离线：截图没有发出去");
+            return;
+        }
+        fileOutbox.add(file);
+        notices.add("正在上传截图：" + file.getName());
+    }
+
     public static void pump() {
         INSTANCE.pumpInternal();
     }
@@ -246,6 +266,7 @@ public final class ChatClient {
                     backoff = 1000;
                 }
                 snapshots.add(transport.fetch(0L, 0));
+                drainFiles();
                 sleep(THConfig.pollMillis);
             } catch (Throwable t) {
                 state = State.OFFLINE;
@@ -253,6 +274,24 @@ public final class ChatClient {
                 THMod.log.debug("云聊连接失败: {}", t.toString());
                 sleep(backoff);
                 backoff = Math.min(backoff * 2, 20000);
+            }
+        }
+    }
+
+    /** 后台线程：把队列里的截图一张张传上去，回执丢进 echoes（和文字消息一个待遇） */
+    private void drainFiles() {
+        File f;
+        while (running && (f = fileOutbox.poll()) != null) {
+            try {
+                ChatMessage back = transport.sendFile(f);
+                if (back != null) {
+                    echoes.add(back);
+                    notices.add("截图已发送：" + f.getName());
+                } else {
+                    notices.add("截图上传没拿到回执：" + f.getName());
+                }
+            } catch (Throwable t) {
+                notices.add("截图发送失败：" + reason(t));
             }
         }
     }

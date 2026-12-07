@@ -74,6 +74,17 @@ ffmpeg，不用另外装。
 > 只有图片查看走 Java 自带 ImageIO（png/jpg/gif/bmp/webp）；音频必须要有 ffmpeg。
 > 没有 ffmpeg 时点播放会在状态栏写明原因，不会崩。
 
+## 快速发截图
+
+标题栏第三个按钮 **截** 打开截图列表，列出当前游戏实例 `<gameDir>/screenshots/` 里的
+所有截图（png/jpg/gif/webp/bmp），按时间从新到旧排，缩略图后台解码不卡游戏。
+**点一下截图就直接发到云聊**，不用再切出去找文件。
+
+- 走 `POST /api/files/upload`（base64，单文件上限 2MB，和网页端一致），
+  `conv=room:<房间名>` —— 实测这样消息才落进房间；
+- 上传在聊天后台线程做，回执作为一条 file 消息回到聊天里；失败只在状态栏提示，不卡界面；
+- 超过 2MB 的截图会在列表里标红「超2MB」，服务端会拒，别白等。
+
 ## 配置（`config/hbmzzpj_th.cfg`）
 
 **两种账号模式，默认不用填任何东西**：
@@ -153,7 +164,21 @@ X-Auth: {"username":"ysb"}
 { "message": { "user":"ysb", "text":"稳，温度 1200", "timestamp":1788883671310 } }
 ```
 
-### 4. 房间列表（连接时取一次，用来确认房间名拼对）
+### 4. 发文件 / 截图（`POST /api/files/upload`）
+
+```
+POST /api/files/upload
+X-Auth: {"username":"ysb"}
+
+{ "conv":"room:HBM交流", "name":"截图.png", "path":"",
+  "size":253621, "type":"image/png", "data":"<base64>" }
+```
+
+`conv` 必须是 `room:`+房间名（实测这样才落进 `GET /api/messages/房间`）。
+返回 `{"message":{...,"type":"file","file":{"id":..,"name":..,"size":..,"path":..}}}`，
+file 消息下载走 `GET /api/files/<id>`。单文件上限 2MB（网页前端同样限制）。
+
+### 5. 房间列表（连接时取一次，用来确认房间名拼对）
 
 ```
 GET /api/rooms
@@ -204,10 +229,11 @@ src/main/java/com/hbmzzpj/th/
 │  ├─ MusicPlayer.java       SourceDataLine 播放 PCM，暂停/音量
 │  ├─ GuiMusic.java          音乐播放器界面（列表 + 在线链接 + 控制）
 │  ├─ GuiImageView.java      图片查看器（缩放/平移）
-│  └─ GuiImageGallery.java   聊天图片库
+│  ├─ GuiImageGallery.java   聊天图片库
+│  └─ GuiScreenshots.java    截图列表（缩略图 + 点击发送）
 ├─ transport/
-│  ├─ ChatTransport.java     传输层接口（以后加 WebSocket 只加实现类）
-│  └─ HttpChatTransport.java HTTP 轮询实现（上面的协议）
+│  ├─ ChatTransport.java     传输层接口（加 WebSocket 只加实现类）
+│  ├─ YunLiaoTransport.java  云聊实现：登录/拉消息/发消息/发文件
 └─ integration/
    ├─ HbmzzIntegration.java  HBMZZ 检测
    └─ THChatApi.java         给别的模组用的聊天接口
